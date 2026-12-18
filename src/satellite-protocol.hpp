@@ -28,7 +28,7 @@ namespace satellite_protocol
 {
 
 /** @brief The newest Satellite API version this codec knows about */
-constexpr const char *kKnownApiVersion = "1.15.0";
+constexpr const char *kKnownApiVersion = "1.17.0";
 
 /** @brief The bitmap encodings defined by the protocol, in CAPS BITMAP_FORMATS order */
 constexpr const char *kBitmapFormats[] = {"rgb", "png", "webp"};
@@ -365,6 +365,9 @@ enum class Feature : uint8_t
     Leds,               /**< 1.13.0 - `leds` in style presets, streamed as LEDS */
     RotaryAmount,       /**< 1.14.0 + CAPS ROTARY_AMOUNT - signed step count in DIRECTION */
     Appearance,         /**< 1.15.0 - DEVICE-APPEARANCE */
+    BitmapCache,        /**< 1.16.0 + CAPS BITMAP_CACHE - the client can cache bitmaps (BITMAP-CACHE, BITMAP-EVICT, BITMAP_ID) */
+    JsonVariableValues, /**< 1.16.0 - ENCODING=json on SET-VARIABLE-VALUE/VARIABLE-VALUE, VARIABLE_ENCODING=json on ADD-DEVICE */
+    ControlEvents,      /**< 1.17.0 - CONTROL_EVENTS on ADD-DEVICE, CONTROL-EVENT messages */
     Count
 };
 

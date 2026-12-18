@@ -112,6 +112,24 @@ std::string SatelliteSurface::buildAddDeviceCommand() const
         break;
     }
 
+    if (_config.jsonVariableValues && _satellite->hasFeature(SatelliteFeature::JsonVariableValues))
+    {
+        command.raw("VARIABLE_ENCODING", "json");
+    }
+
+    if (!_config.controlEvents.empty() && _satellite->hasFeature(SatelliteFeature::ControlEvents))
+    {
+        bool press = false;
+        bool hold = false;
+        for (SatelliteControlEventType event : _config.controlEvents)
+        {
+            press = press || event == SatelliteControlEventType::PRESS;
+            hold = hold || event == SatelliteControlEventType::HOLD;
+        }
+        command.raw("CONTROL_EVENTS", press && hold ? "press,hold" : press ? "press"
+                                                                           : "hold");
+    }
+
     if (!_variables.empty())
     {
         JsonDocument doc;
@@ -273,35 +291,8 @@ void SatelliteSurface::handleMessage(const Message &message)
     if (message.is("KEY-STATE"))
     {
         SatelliteControlState state;
-        if (std::optional<std::string_view> controlId = params.get("CONTROLID"))
+        if (!parseControlRef(params, "KEY-STATE", state.index, state.controlId))
         {
-            state.controlId = toString(*controlId);
-            if (_config.layout)
-            {
-                const std::vector<SatelliteLayoutControl> &controls = _config.layout->controls;
-                for (size_t i = 0; i < controls.size(); i++)
-                {
-                    if (controls[i].id == state.controlId)
-                    {
-                        state.index = static_cast<uint16_t>(i);
-                        break;
-                    }
-                }
-            }
-        }
-        else if (std::optional<std::string_view> key = params.get("KEY"))
-        {
-            std::optional<double> index = satellite_protocol::parseNumber(*key);
-            if (!index || *index < 0)
-            {
-                ESP_LOGW(TAG, "KEY-STATE with invalid KEY");
-                return;
-            }
-            state.index = static_cast<uint16_t>(*index);
-        }
-        else
-        {
-            ESP_LOGW(TAG, "KEY-STATE without KEY or CONTROLID");
             return;
         }
 
@@ -326,8 +317,41 @@ void SatelliteSurface::handleMessage(const Message &message)
             onBrightnessSet(static_cast<uint8_t>(std::max(0.0, std::min(100.0, *value))));
         }
     }
+    else if (message.is("CONTROL-EVENT"))
+    {
+        SatelliteControlEvent event;
+        std::string_view name = params.get("EVENT").value_or("");
+        if (name == "press")
+        {
+            event.type = SatelliteControlEventType::PRESS;
+        }
+        else if (name == "hold")
+        {
+            event.type = SatelliteControlEventType::HOLD;
+        }
+        else
+        {
+            // Newer Companions may add events; clients must ignore the ones they don't know
+            ESP_LOGD(TAG, "Ignoring unknown control event '%.*s'", static_cast<int>(name.size()), name.data());
+            return;
+        }
+        if (!parseControlRef(params, "CONTROL-EVENT", event.index, event.controlId))
+        {
+            return;
+        }
+        if (onControlEvent)
+        {
+            onControlEvent(event);
+        }
+    }
     else if (message.is("VARIABLE-VALUE"))
     {
+        std::optional<std::string_view> encoding = params.get("ENCODING");
+        if (encoding && *encoding != "string" && *encoding != "json")
+        {
+            ESP_LOGW(TAG, "Ignoring VARIABLE-VALUE with unknown ENCODING '%.*s'", static_cast<int>(encoding->size()), encoding->data());
+            return;
+        }
         std::optional<std::string_view> id = params.get("VARIABLE");
         std::optional<std::string_view> encoded = params.get("VALUE");
         std::optional<std::string> value = encoded ? satellite_protocol::base64Decode(*encoded) : std::nullopt;
@@ -365,6 +389,40 @@ void SatelliteSurface::handleMessage(const Message &message)
 // ---------------------------------------------------------------------------
 // Sending
 // ---------------------------------------------------------------------------
+
+bool SatelliteSurface::parseControlRef(const satellite_protocol::Params &params, const char *command, uint16_t &index, String &controlId) const
+{
+    if (std::optional<std::string_view> id = params.get("CONTROLID"))
+    {
+        controlId = toString(*id);
+        if (_config.layout)
+        {
+            const std::vector<SatelliteLayoutControl> &controls = _config.layout->controls;
+            for (size_t i = 0; i < controls.size(); i++)
+            {
+                if (controls[i].id == controlId)
+                {
+                    index = static_cast<uint16_t>(i);
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+    if (std::optional<std::string_view> key = params.get("KEY"))
+    {
+        std::optional<double> parsed = satellite_protocol::parseNumber(*key);
+        if (!parsed || *parsed < 0)
+        {
+            ESP_LOGW(TAG, "%s with invalid KEY", command);
+            return false;
+        }
+        index = static_cast<uint16_t>(*parsed);
+        return true;
+    }
+    ESP_LOGW(TAG, "%s without KEY or CONTROLID", command);
+    return false;
+}
 
 bool SatelliteSurface::resolveControl(uint16_t index, const String *&controlId) const
 {
@@ -508,6 +566,33 @@ void SatelliteSurface::setVariable(const String &id, const String &value)
         return;
     }
     _satellite->send(command.finish());
+}
+
+bool SatelliteSurface::setVariableJson(const String &id, const String &json)
+{
+    if (!isRegistered())
+    {
+        ESP_LOGD(TAG, "Surface not registered, dropping variable %s", id.c_str());
+        return false;
+    }
+    if (!_satellite->hasFeature(SatelliteFeature::JsonVariableValues))
+    {
+        ESP_LOGW(TAG, "Companion does not support JSON variable values (needs Satellite API 1.16.0), use setVariable()");
+        return false;
+    }
+
+    MessageBuilder command("SET-VARIABLE-VALUE");
+    command.deviceId(_surfaceID.c_str())
+        .str("VARIABLE", id.c_str())
+        .raw("ENCODING", "json")
+        .str("VALUE", satellite_protocol::base64Encode(std::string_view(json.c_str(), json.length())));
+    if (!command.ok())
+    {
+        ESP_LOGW(TAG, "Invalid variable id '%s'", id.c_str());
+        return false;
+    }
+    _satellite->send(command.finish());
+    return true;
 }
 
 void SatelliteSurface::pressPincodeKey(uint8_t keyIndex)

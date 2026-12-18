@@ -83,6 +83,18 @@ struct SatelliteSurfaceConfig
      * are ignored - the layout's style presets say what each control receives.
      */
     std::optional<SatelliteLayout> layout = std::nullopt;
+    /**
+     * Control events to ask Companion for (CONTROL_EVENTS, API >= 1.17.0), delivered to
+     * setOnControlEvent. Leave empty to receive none. Ignored by older Companions.
+     */
+    std::vector<SatelliteControlEventType> controlEvents = {};
+    /**
+     * Receive output variable values as JSON text instead of plain strings
+     * (VARIABLE_ENCODING=json, API >= 1.16.0). When set and Companion supports it, the
+     * value passed to setOnVariableSet is JSON: a string arrives quoted ("hi"), a number
+     * as 42, an object as {...}. Older Companions keep sending plain strings.
+     */
+    bool jsonVariableValues = false;
 };
 
 /**
@@ -177,6 +189,15 @@ public:
      * @param value The value (base64 encoded automatically)
      */
     void setVariable(const String &id, const String &value);
+    /**
+     * @brief Set the value of an input variable to a JSON value (API >= 1.16.0)
+     * @param id The variable id
+     * @param json The value as JSON text, eg. `42`, `true`, `"text"` or `{"a":1}`
+     * @return false if it was not sent: Companion does not support JSON values, the
+     *         surface is not registered, or the id is invalid. Use setVariable() for
+     *         Companions older than 1.16.0
+     */
+    bool setVariableJson(const String &id, const String &json);
 
     /** @brief Press a pincode digit (0-9) */
     void pressPincodeKey(uint8_t keyIndex);
@@ -203,7 +224,11 @@ public:
     /** @brief Called with the new brightness (0-100) */
     void setOnBrightnessSet(std::function<void(uint8_t)> callback) { onBrightnessSet = std::move(callback); }
 
-    /** @brief Called with the id and (decoded) value when Companion sets an output variable */
+    /**
+     * @brief Called with the id and (decoded) value when Companion sets an output variable
+     *
+     * The value is JSON text when config.jsonVariableValues is set and Companion supports it.
+     */
     void setOnVariableSet(std::function<void(const String &, const String &)> callback) { onVariableSet = std::move(callback); }
 
     /** @brief Called when the pincode lock state changes (needs pincodeSupport other than NONE) */
@@ -212,6 +237,8 @@ public:
     /** @brief Called with the decoded CONFIG JSON object whenever the config fields' values change */
     void setOnDeviceConfig(std::function<void(const String &)> callback) { onDeviceConfig = std::move(callback); }
 
+    /** @brief Called for each CONTROL-EVENT asked for with config.controlEvents (API >= 1.17.0) */
+    void setOnControlEvent(std::function<void(const SatelliteControlEvent &)> callback) { onControlEvent = std::move(callback); }
     /** @brief Called each time Companion accepts the surface, ie. after every (re)connect */
     void setOnRegistered(std::function<void()> callback) { onRegistered = std::move(callback); }
 
@@ -234,6 +261,8 @@ private:
     void sendKeyAction(const String *controlId, uint16_t index, SatelliteAction action);
     void sendRotate(const String *controlId, uint16_t index, int steps);
     bool resolveControl(uint16_t index, const String *&controlId) const;
+    /** @brief Read the KEY or CONTROLID of a message addressed to a control. Logs and returns false if neither is usable */
+    bool parseControlRef(const satellite_protocol::Params &params, const char *command, uint16_t &index, String &controlId) const;
 
     Satellite *_satellite;
 
@@ -243,6 +272,7 @@ private:
     std::function<void(const String &, const String &)> onVariableSet;
     std::function<void(const SatelliteLockedState &)> onLockedStateSet;
     std::function<void(const String &)> onDeviceConfig;
+    std::function<void(const SatelliteControlEvent &)> onControlEvent;
     std::function<void()> onRegistered;
     std::function<void(const String &, const String &)> onError;
 
