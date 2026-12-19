@@ -339,6 +339,83 @@ static void testSurfaceMessages()
     CHECK(errorCommand == "KEY-PRESS" && errorMessage == "Invalid \"KEY\"", "error %s: %s", errorCommand.c_str(), errorMessage.c_str());
 }
 
+static void testControlEventsAndJsonVariables()
+{
+    currentTest = "control-events-json-variables";
+    Satellite satellite("test-api117");
+    SatelliteSurfaceConfig config;
+    config.totalKeys = 4;
+    config.controlEvents = {SatelliteControlEventType::PRESS, SatelliteControlEventType::HOLD};
+    config.jsonVariableValues = true;
+    SatelliteSurface surface(satellite, "Api117", config,
+                             {{"count", SatelliteSurfaceVariableType::VARIABLE_INPUT, "Count", ""},
+                              {"state", SatelliteSurfaceVariableType::VARIABLE_OUTPUT, "State", ""}});
+    satellite.setTarget("c", 16622);
+    satellite.begin(testOptions());
+
+    // Companion 1.15: neither feature is asked for, and JSON values aren't sent
+    AsyncClient *client = connectReady(satellite);
+    std::vector<std::string> lines = takeLines(client);
+    std::string add;
+    CHECK(hasLineStarting(lines, "ADD-DEVICE", &add), "ADD-DEVICE sent");
+    CHECK(add.find("CONTROL_EVENTS") == std::string::npos && add.find("VARIABLE_ENCODING") == std::string::npos,
+          "no 1.16/1.17 options for a 1.15 Companion: %s", add.c_str());
+    ackDeviceAdds(client, lines);
+    CHECK(!surface.setVariableJson("count", "42"), "setVariableJson refused before 1.16");
+    CHECK(!hasLineStarting(takeLines(client), "SET-VARIABLE-VALUE"), "nothing sent");
+
+    // Companion 1.17
+    client->simulateRemoteClose();
+    advance(satellite, 2000);
+    client = currentClient(satellite);
+    CHECK(client != nullptr, "reconnected");
+    if (!client)
+        return;
+    client->simulateConnect();
+    client->simulateData("BEGIN CompanionVersion=4.4.0 ApiVersion=1.17.0\n");
+    client->simulateData(kCapsAll);
+    lines = takeLines(client);
+    CHECK(hasLineStarting(lines, "ADD-DEVICE", &add), "ADD-DEVICE sent again");
+    CHECK(add.find(" CONTROL_EVENTS=press,hold") != std::string::npos, "control events asked for: %s", add.c_str());
+    CHECK(add.find(" VARIABLE_ENCODING=json") != std::string::npos, "json variables asked for: %s", add.c_str());
+    ackDeviceAdds(client, lines);
+    std::string id = surface.getID().c_str();
+
+    std::vector<SatelliteControlEvent> events;
+    std::string variableValue;
+    surface.setOnControlEvent([&](const SatelliteControlEvent &event)
+                              { events.push_back(event); });
+    surface.setOnVariableSet([&](const String &, const String &value)
+                             { variableValue = value.c_str(); });
+
+    client->simulateData("CONTROL-EVENT DEVICEID=\"" + id + "\" KEY=2 EVENT=press\n");
+    client->simulateData("CONTROL-EVENT DEVICEID=\"" + id + "\" KEY=3 EVENT=hold\n");
+    client->simulateData("CONTROL-EVENT DEVICEID=\"" + id + "\" KEY=1 EVENT=wiggle\n");
+    client->simulateData("CONTROL-EVENT DEVICEID=\"" + id + "\" EVENT=press\n");
+    // {"on":true}
+    client->simulateData("VARIABLE-VALUE DEVICEID=\"" + id + "\" VARIABLE=\"state\" ENCODING=json VALUE=\"eyJvbiI6dHJ1ZX0=\"\n");
+    satellite.loop();
+
+    CHECK(events.size() == 2, "press and hold delivered, unknown event and missing KEY ignored (%zu)", events.size());
+    if (events.size() == 2)
+    {
+        CHECK(events[0].index == 2 && events[0].type == SatelliteControlEventType::PRESS && events[0].controlId.length() == 0, "press on key 2");
+        CHECK(events[1].index == 3 && events[1].type == SatelliteControlEventType::HOLD, "hold on key 3");
+    }
+    CHECK(variableValue == "{\"on\":true}", "json value passed through: %s", variableValue.c_str());
+
+    variableValue.clear();
+    client->simulateData("VARIABLE-VALUE DEVICEID=\"" + id + "\" VARIABLE=\"state\" ENCODING=yaml VALUE=\"eA==\"\n");
+    satellite.loop();
+    CHECK(variableValue.empty(), "unknown ENCODING ignored");
+
+    CHECK(surface.setVariableJson("count", "42"), "setVariableJson sent");
+    std::string variableLine;
+    CHECK(hasLineStarting(takeLines(client), "SET-VARIABLE-VALUE DEVICEID=\"" + id + "\" VARIABLE=\"count\" ENCODING=json", &variableLine) &&
+              decodedParam(variableLine, "VALUE") == "42",
+          "json variable line: %s", variableLine.c_str());
+}
+
 static void testSending()
 {
     currentTest = "sending";
@@ -987,6 +1064,7 @@ int main(int argc, char **argv)
     testNegotiationAndRegistration();
     testKeyStateAndCoalescing();
     testSurfaceMessages();
+    testControlEventsAndJsonVariables();
     testSending();
     testSendBuffering();
     testVersionRejected();

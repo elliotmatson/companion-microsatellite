@@ -163,6 +163,27 @@ struct SatelliteControlState
 using SatelliteSurfaceKeyState = SatelliteControlState;
 
 /**
+ * @brief Events on a control that Companion can report with CONTROL-EVENT (API >= 1.17.0)
+ */
+enum class SatelliteControlEventType
+{
+    PRESS, /**< A press or release of the control ran its actions */
+    HOLD   /**< An action group set to run while held fired */
+};
+
+/**
+ * @brief A CONTROL-EVENT from Companion: something happened because of a control
+ *
+ * How to show it (blink an LED, buzz, flash the key) is up to the surface.
+ */
+struct SatelliteControlEvent
+{
+    uint16_t index = 0;                                                /**< Key index. For a layout surface, the position of the control in the layout's controls list */
+    String controlId;                                                  /**< CONTROLID for layout surfaces, else empty */
+    SatelliteControlEventType type = SatelliteControlEventType::PRESS; /**< What happened */
+};
+
+/**
  * @brief Fill in the style fields of a control state (everything but index/controlId) from KEY-STATE/SUB-STATE params
  *
  * Internal - the state points into the params for bitmap and LED data.

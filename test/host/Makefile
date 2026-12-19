@@ -8,8 +8,8 @@
 # - test_satellite: Satellite/SatelliteSurface/SatelliteSubscription against stand-ins
 #   for the Arduino core and AsyncTCP (mock/), playing Companion's side of the protocol
 #
-# satellite-protocol-corpus.json is copied from bitfocus/companion
-# (satellite-protocol/assets). To refresh it:
+# satellite-protocol-corpus.json and satellite-api-features.json are copied from
+# bitfocus/companion (satellite-protocol/assets). To refresh them:
 #   make update-corpus
 
 CXX ?= g++
@@ -19,7 +19,7 @@ ifeq ($(findstring clang,$(shell $(CXX) --version 2>/dev/null)),)
 CXXFLAGS += -Wno-maybe-uninitialized
 endif
 ARDUINOJSON ?= build/ArduinoJson/src
-CORPUS_URL = https://raw.githubusercontent.com/bitfocus/companion/main/satellite-protocol/assets/satellite-protocol-corpus.json
+ASSETS_URL = https://raw.githubusercontent.com/bitfocus/companion/main/satellite-protocol/assets
 
 SRC_DIR = ../../src
 PROTOCOL_SRC = $(SRC_DIR)/satellite-protocol.cpp
@@ -33,7 +33,7 @@ MOCK_FLAGS = -Imock -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -DARDUINOJSON_ENABLE_A
 .PHONY: test clean update-corpus
 
 test: build/test_protocol build/test_satellite
-	./build/test_protocol satellite-protocol-corpus.json
+	./build/test_protocol satellite-protocol-corpus.json satellite-api-features.json
 	LSAN_OPTIONS=suppressions=lsan.supp:print_suppressions=0 ./build/test_satellite
 
 build/test_protocol: $(PROTOCOL_SRC) test_protocol.cpp $(HEADERS) | $(ARDUINOJSON)
@@ -47,7 +47,8 @@ build/ArduinoJson/src:
 	git clone --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson.git build/ArduinoJson
 
 update-corpus:
-	curl -fsSL -o satellite-protocol-corpus.json $(CORPUS_URL)
+	curl -fsSL -o satellite-protocol-corpus.json $(ASSETS_URL)/satellite-protocol-corpus.json
+	curl -fsSL -o satellite-api-features.json $(ASSETS_URL)/satellite-api-features.json
 
 clean:
 	rm -rf build/test_protocol build/test_satellite

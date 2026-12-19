@@ -71,4 +71,4 @@ jobs:
           VALIDATE_CPP: false
           VALIDATE_NATURAL_LANGUAGE: false
           # Copied verbatim from Companion, so kept byte-for-byte
-          FILTER_REGEX_EXCLUDE: test/host/satellite-protocol-corpus\.json
+          FILTER_REGEX_EXCLUDE: test/host/satellite-(protocol-corpus|api-features)\.json

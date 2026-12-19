@@ -315,6 +315,63 @@ static void testVersions()
     CHECK(!isFeatureEnabled(Feature::NonSquareBitmaps, v115, nullptr), "no caps yet");
     CHECK(isFeatureEnabled(Feature::Leds, v113, nullptr), "leds has no caps flag");
     CHECK(!isFeatureEnabled(Feature::Appearance, v113, nullptr), "appearance needs 1.15");
+
+    ApiVersion v116 = *ApiVersion::parse("1.16.0");
+    ApiVersion v117 = *ApiVersion::parse("1.17.0");
+    std::string cacheLine = "BITMAP_CACHE=1";
+    Params cacheCaps = parse(cacheLine);
+    CHECK(isFeatureEnabled(Feature::JsonVariableValues, v116, &caps), "json variables in 1.16");
+    CHECK(!isFeatureEnabled(Feature::JsonVariableValues, v115, &caps), "json variables need 1.16");
+    CHECK(isFeatureEnabled(Feature::BitmapCache, v116, &cacheCaps), "bitmap cache with CAPS flag");
+    CHECK(!isFeatureEnabled(Feature::BitmapCache, v117, &caps), "bitmap cache needs its CAPS flag");
+    CHECK(isFeatureEnabled(Feature::ControlEvents, v117, &caps), "control events in 1.17");
+    CHECK(!isFeatureEnabled(Feature::ControlEvents, v116, &caps), "control events need 1.17");
+}
+
+/**
+ * Compare the feature table against Companion's satellite-api-features.json, so a new
+ * API version shows up here as a failing test rather than going unnoticed
+ */
+static void testFeatureTable(const char *path)
+{
+    std::ifstream file(path);
+    if (!file)
+    {
+        printf("FAIL cannot open %s\n", path);
+        failures++;
+        return;
+    }
+    std::stringstream contents;
+    contents << file.rdbuf();
+
+    JsonDocument features;
+    DeserializationError error = deserializeJson(features, contents.str());
+    if (error)
+    {
+        printf("FAIL cannot parse %s: %s\n", path, error.c_str());
+        failures++;
+        return;
+    }
+
+    std::string apiVersion = features["apiVersion"] | "";
+    CHECK(apiVersion == kKnownApiVersion, "kKnownApiVersion %s, Companion's is %s", kKnownApiVersion, apiVersion.c_str());
+
+    JsonObject definitions = features["features"].as<JsonObject>();
+    CHECK(definitions.size() == static_cast<size_t>(Feature::Count), "%zu features in Companion's list, %u in ours",
+          definitions.size(), static_cast<unsigned>(Feature::Count));
+
+    for (size_t i = 0; i < static_cast<size_t>(Feature::Count); i++)
+    {
+        const FeatureDefinition &ours = featureDefinition(static_cast<Feature>(i));
+        JsonObject theirs = definitions[ours.name];
+        CHECK(!theirs.isNull(), "%s is not in Companion's list", ours.name);
+        if (theirs.isNull())
+            continue;
+        std::optional<ApiVersion> since = ApiVersion::parse(theirs["since"] | "");
+        CHECK(since && since->compare(ours.since) == 0, "%s since %s", ours.name, theirs["since"] | "?");
+        std::string capsFlag = theirs["capsFlag"].isNull() ? "" : theirs["capsFlag"].as<std::string>();
+        CHECK(capsFlag == (ours.capsFlag ? ours.capsFlag : ""), "%s capsFlag %s", ours.name, capsFlag.c_str());
+    }
 }
 
 static void testHelpers()
@@ -409,6 +466,7 @@ static void testHelpers()
 int main(int argc, char **argv)
 {
     const char *corpusPath = argc > 1 ? argv[1] : "satellite-protocol-corpus.json";
+    const char *featuresPath = argc > 2 ? argv[2] : "satellite-api-features.json";
     setvbuf(stdout, nullptr, _IONBF, 0);
 
     runCorpus(corpusPath);
@@ -417,6 +475,7 @@ int main(int argc, char **argv)
     testBuilder();
     testLineBuffer();
     testVersions();
+    testFeatureTable(featuresPath);
     testHelpers();
 
     printf("%d checks, %d failures\n", checks, failures);

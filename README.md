@@ -7,13 +7,14 @@ A PlatformIO/Arduino library that connects ESP32 microcontrollers to [Bitfocus C
 - Virtual surfaces: a simple grid of keys, or a **layout manifest** describing each control individually (different bitmap sizes, color-only LED buttons, encoders with **addressable LED rings**)
 - Button press/release, rotary encoders (multi-step rotations in one message where Companion supports it), and page navigation
 - Button **subscriptions**: follow and press any button by its page/row/column location
-- Variables in both directions, custom config fields, pincode lock handling, firmware update notification
+- Variables in both directions (as plain strings or JSON), custom config fields, pincode lock handling, firmware update notification
+- **Control events**: hear when a press ran actions or a hold group fired, to flash an LED or buzz
 - Bitmap format negotiation (rgb/png/webp), with zero-copy access to received bitmaps
 - Robust connection handling: waits for `CAPS` before registering, re-registers surfaces and subscriptions after every reconnect, detects a silent Companion via keepalive, backs off between retries, and never truncates outgoing messages
 - Callbacks run on your `loop()` task by default, with repeated key updates merged, so display/LED code needs no locking
 - REST config API and mDNS advertisement, so Companion can discover and configure the device (both optional), with settings saved to flash
 
-Requires Companion Satellite API version 1.10.0 or later (Companion v4.3+). LED rings need API 1.13.0 and multi-step rotations 1.14.0; older versions fall back gracefully.
+Requires Companion Satellite API version 1.10.0 or later (Companion v4.3+). LED rings need API 1.13.0, multi-step rotations 1.14.0, JSON variable values 1.16.0 and control events 1.17.0; older versions fall back gracefully.
 
 ## Installation
 
@@ -97,6 +98,30 @@ SatelliteSurfaceConfig config = {
 ```
 
 Key state for a layout surface carries `state.controlId`, and `state.index` is the control's position in `controls`; `buttonAction()`/`rotate()` take that index, or use `controlAction()`/`rotateControl()` with the id. LED colors arrive in `state.leds` as one R,G,B triple per segment.
+
+### Control events
+
+Companion 1.17.0 and later can tell a surface when one of its controls made something happen, so the device can give feedback that doesn't depend on how the button is styled. Ask for the events you want in the config, and handle them with `setOnControlEvent()`:
+
+```cpp
+config.controlEvents = {SatelliteControlEventType::PRESS, SatelliteControlEventType::HOLD};
+// ...
+surface.setOnControlEvent([](const SatelliteControlEvent &event)
+                          {
+    // PRESS: a press or release ran its actions. HOLD: a run-while-held group fired.
+    // event.index (and event.controlId on a layout surface) say which control
+    flashLed(event.index); });
+```
+
+Events Companion adds in later versions are ignored, and older Companions just never send any.
+
+### JSON variable values
+
+From Companion 1.16.0, variable values can be JSON instead of plain strings.
+`setVariableJson("count", "42")` sends a JSON value. It returns false, and sends nothing, on older Companions - use `setVariable()` there.
+
+Set `config.jsonVariableValues = true` to receive output variables as JSON text in `setOnVariableSet()`: a string arrives quoted (`"hi"`), a number as `42`, an object as `{...}`.
+Older Companions keep sending plain strings, so check `satellite.hasFeature(SatelliteFeature::JsonVariableValues)` if your code needs to know which it got.
 
 ### Memory
 

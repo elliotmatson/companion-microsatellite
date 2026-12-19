@@ -479,6 +479,9 @@ const FeatureDefinition &featureDefinition(Feature feature)
         {"leds", {1, 13, 0}, nullptr},
         {"rotaryAmount", {1, 14, 0}, "ROTARY_AMOUNT"},
         {"appearance", {1, 15, 0}, nullptr},
+        {"bitmapCache", {1, 16, 0}, "BITMAP_CACHE"},
+        {"jsonVariableValues", {1, 16, 0}, nullptr},
+        {"controlEvents", {1, 17, 0}, nullptr},
     };
     static_assert(sizeof(kFeatures) / sizeof(kFeatures[0]) == static_cast<size_t>(Feature::Count), "feature table out of sync with Feature");
 
