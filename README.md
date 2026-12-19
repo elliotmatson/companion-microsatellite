@@ -117,7 +117,11 @@ Events Companion adds in later versions are ignored, and older Companions just n
 
 ### JSON variable values
 
-From Companion 1.16.0, variable values can be JSON instead of plain strings. `setVariableJson("count", "42")` sends a JSON value (it returns false, and sends nothing, on older Companions - use `setVariable()` there). Set `config.jsonVariableValues = true` to receive output variables as JSON text in `setOnVariableSet()`: a string arrives quoted (`"hi"`), a number as `42`, an object as `{...}`. Older Companions keep sending plain strings, so check `satellite.hasFeature(SatelliteFeature::JsonVariableValues)` if your code needs to know which it got.
+From Companion 1.16.0, variable values can be JSON instead of plain strings.
+`setVariableJson("count", "42")` sends a JSON value. It returns false, and sends nothing, on older Companions - use `setVariable()` there.
+
+Set `config.jsonVariableValues = true` to receive output variables as JSON text in `setOnVariableSet()`: a string arrives quoted (`"hi"`), a number as `42`, an object as `{...}`.
+Older Companions keep sending plain strings, so check `satellite.hasFeature(SatelliteFeature::JsonVariableValues)` if your code needs to know which it got.
 
 ### Memory
 
